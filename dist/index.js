@@ -46,6 +46,7 @@ const idempotency_1 = require("./middleware/idempotency");
 const auth_1 = __importDefault(require("./routes/auth"));
 const tasks_1 = __importDefault(require("./routes/v1/tasks"));
 const tasks_2 = __importDefault(require("./routes/v2/tasks"));
+const internal_1 = __importDefault(require("./routes/internal"));
 const app = (0, express_1.default)();
 const PORT = process.env.PORT || 3000;
 // Middleware
@@ -64,6 +65,7 @@ catch (error) {
 app.use('/api/auth', auth_1.default);
 app.use('/api/v1/tasks', idempotency_1.idempotencyKeyMiddleware, tasks_1.default);
 app.use('/api/v2/tasks', idempotency_1.idempotencyKeyMiddleware, tasks_2.default);
+app.use('/api/internal', internal_1.default);
 // Swagger документация - сначала отдаём JSON как отдельный endpoint
 app.get('/api-docs/openapi.json', (req, res) => {
     res.setHeader('Content-Type', 'application/json');

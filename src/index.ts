@@ -10,6 +10,7 @@ import { idempotencyKeyMiddleware } from './middleware/idempotency';
 import authRoutes from './routes/auth';
 import tasksV1 from './routes/v1/tasks';
 import tasksV2 from './routes/v2/tasks';
+import internalRoutes from './routes/internal';
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -31,6 +32,7 @@ try {
 app.use('/api/auth', authRoutes);
 app.use('/api/v1/tasks', idempotencyKeyMiddleware, tasksV1);
 app.use('/api/v2/tasks', idempotencyKeyMiddleware, tasksV2);
+app.use('/api/internal', internalRoutes);
 
 // Swagger документация - сначала отдаём JSON как отдельный endpoint
 app.get('/api-docs/openapi.json', (req: Request, res: Response) => {

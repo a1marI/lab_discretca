@@ -6,26 +6,64 @@ const uuid_1 = require("uuid");
 const store_1 = require("../../store");
 const auth_1 = require("../../middleware/auth");
 const router = (0, express_1.Router)();
-// Вспомогательная функция для преобразования Task в TaskResponse
-function toTaskResponse(task) {
-    return {
-        id: task.id,
-        title: task.title,
-        description: task.description,
-        status: task.status,
-        priority: task.priority,
-        createdAt: task.createdAt,
-        updatedAt: task.updatedAt,
-        userId: task.userId
-    };
+// Доступные поля для опционального включения
+const ALLOWED_FIELDS = ['id', 'title', 'description', 'status', 'priority', 'createdAt', 'updatedAt', 'userId'];
+// Вспомогательная функция для преобразования Task в TaskResponse с учётом опциональных полей
+function toTaskResponse(task, include) {
+    if (!include || include.length === 0) {
+        return {
+            id: task.id,
+            title: task.title,
+            description: task.description,
+            status: task.status,
+            priority: task.priority,
+            createdAt: task.createdAt,
+            updatedAt: task.updatedAt,
+            userId: task.userId
+        };
+    }
+    const result = {};
+    for (const field of include) {
+        if (field in task) {
+            result[field] = task[field];
+        }
+    }
+    return result;
 }
-// GET /api/v1/tasks - Получить все задачи пользователя
+// GET /api/v1/tasks - Получить все задачи пользователя с пагинацией и опциональными полями
 router.get('/', auth_1.authenticateToken, (req, res) => {
     const userId = req.user.userId;
-    const tasks = store_1.store.getTasksByUserId(userId);
+    let tasks = store_1.store.getTasksByUserId(userId);
+    // Пагинация (page/limit - наиболее понятный для пользователей подход)
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 10));
+    const startIndex = (page - 1) * limit;
+    const endIndex = page * limit;
+    // Опциональные поля
+    const includeParam = req.query.include;
+    const include = includeParam ? includeParam.split(',').map(f => f.trim()).filter(f => ALLOWED_FIELDS.includes(f)) : undefined;
+    // Фильтрация по статусу
+    const status = req.query.status;
+    if (status) {
+        tasks = tasks.filter(task => task.status === status);
+    }
+    // Фильтрация по приоритету
+    const priority = req.query.priority;
+    if (priority) {
+        tasks = tasks.filter(task => task.priority === priority);
+    }
+    const totalTasks = tasks.length;
+    const paginatedTasks = tasks.slice(startIndex, endIndex);
     res.json({
-        data: tasks.map(toTaskResponse),
-        total: tasks.length
+        data: paginatedTasks.map(task => toTaskResponse(task, include)),
+        pagination: {
+            total: totalTasks,
+            page,
+            limit,
+            totalPages: Math.ceil(totalTasks / limit),
+            hasNext: endIndex < totalTasks,
+            hasPrev: page > 1
+        }
     });
 });
 // GET /api/v1/tasks/:id - Получить задачу по ID
@@ -38,7 +76,6 @@ router.get('/:id', auth_1.authenticateToken, (req, res) => {
         });
         return;
     }
-    // Проверяем, что задача принадлежит пользователю
     if (task.userId !== req.user.userId) {
         res.status(403).json({
             error: 'Forbidden',
@@ -46,7 +83,10 @@ router.get('/:id', auth_1.authenticateToken, (req, res) => {
         });
         return;
     }
-    res.json(toTaskResponse(task));
+    // Опциональные поля для одиночного ресурса
+    const includeParam = req.query.include;
+    const include = includeParam ? includeParam.split(',').map(f => f.trim()).filter(f => ALLOWED_FIELDS.includes(f)) : undefined;
+    res.json(toTaskResponse(task, include));
 });
 // POST /api/v1/tasks - Создать новую задачу
 router.post('/', auth_1.authenticateToken, (req, res) => {
