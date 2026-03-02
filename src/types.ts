@@ -1,5 +1,4 @@
-// Типы для Task Management API
-
+// Основные типы для задач и пользователей
 export interface Task {
   id: string;
   title: string;
@@ -9,50 +8,13 @@ export interface Task {
   createdAt: string;
   updatedAt: string;
   userId: string;
-}
-
-export interface CreateTaskRequest {
-  title: string;
-  description?: string;
-  priority?: 'low' | 'medium' | 'high';
-}
-
-export interface UpdateTaskRequest {
-  title?: string;
-  description?: string;
-  status?: 'pending' | 'in_progress' | 'completed';
-  priority?: 'low' | 'medium' | 'high';
-}
-
-export interface TaskResponse {
-  id: string;
-  title: string;
-  description: string;
-  status: string;
-  priority: string;
-  createdAt: string;
-  updatedAt: string;
-  userId: string;
+  // Дополнительные поля для v2
+  dueDate?: string;
+  tags?: string[];
 }
 
 export interface User {
   id: string;
   username: string;
-  password: string; // В реальном проекте - хэшированный пароль
-}
-
-export interface AuthRequest extends Express.Request {
-  user?: { userId: string; username: string };
-}
-
-export interface ErrorResponse {
-  error: string;
-  message: string;
-  details?: any;
-}
-
-export interface IdempotencyRecord {
-  key: string;
-  response: any;
-  createdAt: number;
+  password: string;
 }

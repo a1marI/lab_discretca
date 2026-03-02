@@ -1,47 +1,55 @@
-# Task Management API
+# Task Management API через RabbitMQ
 
-REST API для системы управления задачами с поддержкой версионности, аутентификации JWT, идемпотентности и rate limiting.
+API для системы управления задачами с использованием асинхронного обмена сообщений через RabbitMQ. Вторая лабораторная работа.
 
 ## Возможности
 
+- ✅ **Асинхронный обмен сообщениями** через RabbitMQ
 - ✅ **CRUD операции** для задач
-- ✅ **Версионность API** (/api/v1/ и /api/v2/)
-- ✅ **JWT аутентификация**
-- ✅ **Идемпотентность** (заголовок Idempotency-Key)
-- ✅ **Rate Limiting** (100 запросов/минута)
-- ✅ **OpenAPI документация** (Swagger)
-- ✅ **Аддитивные изменения** в v2 (dueDate, tags, пагинация, фильтрация)
+- ✅ **Версионность API** (v1 и v2)
+- ✅ **API Key + JWT аутентификация**
+- ✅ **Идемпотентность** (ключ и request.id)
+- ✅ **Dead Letter Queue** для обработки ошибок
+- ✅ **Логирование ошибок**
+- ✅ **Retry с экспоненциальным backoff**
 
 ## Быстрый старт
 
 ### Предварительные требования
 
 - Node.js 18+
-- npm или yarn
+- Docker (для RabbitMQ)
 
-### Установка
+### Запуск RabbitMQ
 
 ```bash
-# Клонирование репозитория
-git clone <repository-url>
-cd task-management-api
+# Запуск через docker-compose
+docker-compose up -d
 
-# Установка зависимостей
+# Проверка статуса
+docker-compose ps
+
+# Остановка
+docker-compose down
+```
+
+Управление RabbitMQ: http://localhost:15672 (guest/guest)
+
+### Установка зависимостей
+
+```bash
 npm install
 ```
 
 ### Запуск
 
 ```bash
-# Режим разработки
-npm run dev
+# Запуск сервера (в одном терминале)
+npm run dev:server
 
-# Продакшн (сначала скомпилировать)
-npm run build
-npm start
+# Запуск клиента с демонстрацией (в другом терминале)
+npm run dev:client
 ```
-
-Сервер запустится на http://localhost:3000
 
 ## Тестовые пользователи
 
@@ -50,212 +58,190 @@ npm start
 | testuser | password123 | user-1 |
 | admin    | admin123 | user-2   |
 
-## Примеры использования
+## Архитектура
 
-### 1. Аутентификация
-
-```bash
-# Вход
-curl -X POST http://localhost:3000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"username": "testuser", "password": "password123"}'
-
-# Ответ:
-# {
-#   "message": "Успешная аутентификация",
-#   "token": "eyJhbGciOiJIUzI1NiIs...",
-#   "user": { "id": "user-1", "username": "testuser" }
-# }
+```
+┌─────────────┐         ┌──────────────────┐         ┌─────────────┐
+│   Клиент    │────────▶│                  │────────▶│   Сервер    │
+│ (Publisher) │         │   RabbitMQ       │         │ (Consumer)  │
+│             │◀────────│                  │◀────────│             │
+└─────────────┘         └──────────────────┘         └─────────────┘
+                               │
+                               ▼
+                    ┌──────────────────┐
+                    │       DLQ        │
+                    │ (Dead Letter     │
+                    │  Queue)          │
+                    └──────────────────┘
 ```
 
-### 2. Получение токена
+## Структура очередей
 
-Сохраните токен из ответа и используйте его в заголовке:
+| Очередь | Назначение | Тип |
+|---------|------------|-----|
+| `api.requests` | Запросы к API | Durable |
+| `api.responses` | Ответы API | Durable |
+| `api.replies` | Reply-очереди клиентов | Temporary |
+| `api.dlq` | Сообщения с ошибками | Durable |
 
-```bash
-TOKEN="your-jwt-token-here"
-```
+## Формат сообщений
 
-### 3. Работа с задачами (v1)
+### Запрос
 
-```bash
-# Получить все задачи
-curl -X GET http://localhost:3000/api/v1/tasks \
-  -H "Authorization: Bearer $TOKEN"
-
-# Создать задачу (с идемпотентностью)
-curl -X POST http://localhost:3000/api/v1/tasks \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -H "Content-Type: application/json" \
-  -d '{"title": "Новая задача", "description": "Описание", "priority": "high"}'
-
-# Обновить задачу
-curl -X PATCH http://localhost:3000/api/v1/tasks/task-1 \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"status": "completed"}'
-
-# Удалить задачу
-curl -X DELETE http://localhost:3000/api/v1/tasks/task-1 \
-  -H "Authorization: Bearer $TOKEN"
-```
-
-### 4. Работа с задачами (v2)
-
-```bash
-# Получить задачи с фильтрацией
-curl -X GET "http://localhost:3000/api/v2/tasks?status=pending&priority=high&page=1&limit=10" \
-  -H "Authorization: Bearer $TOKEN"
-
-# Создать задачу с dueDate и tags
-curl -X POST http://localhost:3000/api/v2/tasks \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Idempotency-Key: $(uuidgen)" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "title": "Важная задача",
-    "description": "Описание",
-    "priority": "high",
-    "dueDate": "2024-12-31T23:59:59.000Z",
-    "tags": ["работа", "срочно"]
-  }'
-```
-
-### 5. Rate Limiting
-
-При превышении лимита сервер вернёт:
-
-```bash
-# После 100 запросов в минуту
-HTTP/1.1 429 Too Many Requests
-Retry-After: 45
-X-Limit-Remaining: 0
-
+```json
 {
-  "error": "Too Many Requests",
-  "message": "Превышен лимит запросов. Попробуйте позже.",
-  "retryAfter": 45
+  "id": "uuid-запроса",
+  "version": "v1",
+  "action": "create_task",
+  "data": {
+    "title": "Название задачи",
+    "description": "Описание",
+    "priority": "medium"
+  },
+  "auth": "api-key-или-token",
+  "timestamp": "2024-01-01T00:00:00.000Z",
+  "idempotencyKey": "опциональный-ключ"
 }
 ```
 
-### 6. Идемпотентность
+### Ответ
 
-Повторный запрос с тем же `Idempotency-Key` вернёт кэшированный результат:
-
-```bash
-# Первый запрос
-curl -X POST http://localhost:3000/api/v1/tasks \
-  -H "Authorization: Bearer $TOKEN" \
-  -H "Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000" \
-  -H "Content-Type: application/json" \
-  -d '{"title": "Тестовая задача"}'
-
-# Повторный запрос с тем же ключом
-# Вернёт ту же задачу (дубликат не будет создан)
+```json
+{
+  "correlation_id": "uuid-запроса",
+  "status": "ok",
+  "data": { ... },
+  "error": null,
+  "timestamp": "2024-01-01T00:00:00.000Z"
+}
 ```
 
-## API Endpoints
+### Доступные действия (actions)
 
-### Аутентификация
+| Action | Описание |
+|--------|----------|
+| `login` | Вход в систему |
+| `get_tasks` | Получить список задач |
+| `get_task` | Получить задачу по ID |
+| `create_task` | Создать задачу |
+| `update_task` | Обновить задачу |
+| `delete_task` | Удалить задачу |
+| `verify_token` | Проверить токен |
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/auth/login` | Вход в систему |
-| POST | `/api/auth/register` | Регистрация (в разработке) |
-| GET | `/api/auth/verify` | Проверка токена |
+## Аутентификация
 
-### Задачи v1
+### Выбранный способ: API Key + JWT
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/v1/tasks` | Список задач |
-| GET | `/api/v1/tasks/:id` | Получить задачу |
-| POST | `/api/v1/tasks` | Создать задачу |
-| PATCH | `/api/v1/tasks/:id` | Обновить задачу |
-| PUT | `/api/v1/tasks/:id` | Полностью обновить |
-| DELETE | `/api/v1/tasks/:id` | Удалить задачу |
+**Обоснование выбора:**
 
-### Задачи v2
+1. **API Key** - Простой и эффективный способ для server-to-server коммуникации
+   - Легко реализовать и проверить
+   - Не требует сложной инфраструктуры
+   - Подходит для межсервисного взаимодействия
 
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/api/v2/tasks` | Список с фильтрацией и пагинацией |
-| GET | `/api/v2/tasks/:id` | Получить задачу |
-| POST | `/api/v2/tasks` | Создать с dueDate и tags |
-| PATCH | `/api/v2/tasks/:id` | Обновить задачу |
-| DELETE | `/api/v2/tasks/:id` | Удалить задачу |
+2. **JWT токен** - Для клиентских запросов после аутентификации
+   - Стандартный формат для веб-приложений
+   - Содержит информацию о пользователе
+   - Поддерживает время жизни токена
+
+### Пример использования
+
+```typescript
+const client = new RabbitMQApiClient({ apiKey: 'your-api-key' });
+await client.connect();
+
+// Через JWT токен (после login)
+const loginResponse = await client.login('testuser', 'password123');
+client.setToken(loginResponse.data.token);
+```
+
+## Идемпотентность
+
+Идемпотентность обеспечивается двумя механизмами:
+
+1. **По request.id** - Защита от дубликатов при повторной отправке
+2. **По idempotencyKey** - Ключ, предоставляемый клиентом
+
+```typescript
+// Первый запрос
+const response1 = await client.createTask(
+  { title: 'Задача' },
+  'v1',
+  'unique-idempotency-key'
+);
+
+// Повторный запрос - вернёт кэшированный результат
+const response2 = await client.createTask(
+  { title: 'Другая задача' },
+  'v1',
+  'unique-idempotency-key'
+);
+```
+
+## Обработка ошибок и надёжность
+
+- **Retry**: до 3 попыток с экспоненциальным backoff
+- **DLQ**: сообщения с ошибками сохраняются для анализа
+- **Логирование**: в папке `logs/`
 
 ## Версионность API
 
-### Аддитивные изменения в v2
+### v1 - базовые операции
+- Поля: id, title, description, status, priority, createdAt, updatedAt, userId
 
-1. **Новые поля:**
-   - `dueDate` - срок выполнения задачи
-   - `tags` - массив тегов
+### v2 - аддитивные изменения
+- Новое поле `dueDate` (дата выполнения)
+- Новое поле `tags` (массив тегов)
+- Фильтрация по status и priority
+- Пагинация результатов
 
-2. **Новые возможности:**
-   - Фильтрация по `status` и `priority`
-   - Пагинация через `page` и `limit`
+```typescript
+// v1
+await client.createTask({ title: 'Задача', priority: 'high' }, 'v1');
 
-### Ломающие изменения (breaking changes)
+// v2
+await client.createTask({
+  title: 'Задача',
+  priority: 'high',
+  dueDate: '2024-12-31T23:59:59Z',
+  tags: ['работа']
+}, 'v2');
 
-Ломающие изменения требуют создания новой версии API:
-
-- Удаление или переименование полей
-- Изменение типа данных
-- Изменение формата ответа
-- Удаление эндпоинтов
-- Изменение обязательных полей
-
-**Примеры ломающих изменений:**
-```javascript
-// ПЛОХО (ломающее изменение в той же версии)
-{ "id": "123", "name": "Task" } → { "id": "123", "title": "Task" }
-
-// ХОРОШО (аддитивное изменение)
-{ "id": "123", "title": "Task" } → { "id": "123", "title": "Task", "dueDate": "..." }
+// Фильтрация (v2)
+await client.getTasks('v2', { status: 'pending', priority: 'high', page: 1, limit: 10 });
 ```
-
-## Выбор способа аутентификации
-
-### Почему JWT?
-
-1. **Stateless** - не требует хранилища на сервере
-2. **Масштабируемость** - работает в распределённых системах
-3. **Безопасность** - подпись предотвращает подделку
-4. **Простота** - легко реализовать и использовать
-5. **Срок жизни** - встроенная поддержка expiration
-
-### Альтернативы
-
-| Метод | Плюсы | Минусы |
-|-------|-------|--------|
-| **JWT** | Stateless, масштабируемость | Токен может быть перехвачен |
-| **API Key** | Простота | Нет встроенной защиты, сложно отзывать |
-| **OAuth 2.0** | Стандарт, делегирование | Сложность реализации |
-
-Для данного API выбран JWT как оптимальный баланс безопасности и простоты.
 
 ## Структура проекта
 
 ```
 src/
-├── index.ts              # Точка входа
-├── types.ts              # TypeScript типы
-├── store.ts              # In-memory хранилище
-├── middleware/
-│   ├── auth.ts           # JWT аутентификация
-│   ├── rateLimiter.ts    # Rate limiting
-│   └── idempotency.ts    # Идемпотентность
-├── routes/
-│   ├── auth.ts           # Роуты аутентификации
-│   ├── v1/
-│   │   └── tasks.ts      # Задачи v1
-│   └── v2/
-│       └── tasks.ts      # Задачи v2
-└── docs/
-    └── openapi.yaml      # OpenAPI спецификация
+├── config/
+│   └── rabbitmq.ts       # Конфигурация RabbitMQ
+├── handlers/
+│   └── api-handler.ts    # Обработчик API запросов
+├── utils/
+│   ├── rabbitmq.ts       # Утилиты RabbitMQ
+│   ├── auth.ts           # Аутентификация
+│   └── logger.ts         # Логирование
+├── store-rabbitmq.ts     # Хранилище данных
+├── types-rabbitmq.ts     # Типы сообщений
+├── server.ts             # Сервер (consumer)
+├── client.ts             # Клиент (publisher)
+├── docker-compose.yml    # Запуск RabbitMQ
+└── README.md
+```
+
+## Конфигурация
+
+```bash
+# URL подключения к RabbitMQ
+export RABBITMQ_URL=amqp://localhost:5672
+
+# API ключ
+export API_KEY=your-secret-api-key
+
+# JWT секрет
+export JWT_SECRET=your-jwt-secret
 ```
 
 ## Лицензия
